@@ -44,6 +44,32 @@ public class ECSStatsUI : MonoBehaviour
             MoveSpeed speed =
                 entityManager.GetComponentData<MoveSpeed>(entity);
 
+            string currentState = "Unknown";
+            
+            if (entityManager.HasComponent<DeadState>(entity) &&
+                entityManager.IsComponentEnabled<DeadState>(entity))
+            {
+                currentState = "Dead";
+            }
+            else if (
+                entityManager.HasComponent<ReachedState>(entity) &&
+                entityManager.IsComponentEnabled<ReachedState>(entity))
+            {
+                currentState = "Reached";
+            }
+            else if (
+                entityManager.HasComponent<BlockedState>(entity) &&
+                entityManager.IsComponentEnabled<BlockedState>(entity))
+            {
+                currentState = "Blocked";
+            }
+            else if (
+                entityManager.HasComponent<MovingState>(entity) &&
+                entityManager.IsComponentEnabled<MovingState>(entity))
+            {
+                currentState = "Moving";
+            }
+
             if (!rows.TryGetValue(entity, out TMP_Text row))
             {
                 row = Instantiate(rowPrefab, contentRoot);
@@ -54,7 +80,8 @@ public class ECSStatsUI : MonoBehaviour
                 $"Entity {entity.Index} " +
                 $"Health: {health.Value:0} / 100 " +
                 $"Stamina: {stamina.Current:0} / {stamina.Max:0} " +
-                $"Speed: {speed.Value:0.0} ";
+                $"Speed: {speed.Value:0.0} " +
+                $"State: {currentState}";
         }
 
         entities.Dispose();

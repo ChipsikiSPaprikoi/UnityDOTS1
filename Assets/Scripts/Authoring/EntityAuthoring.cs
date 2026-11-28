@@ -48,11 +48,24 @@ public class EntityAuthoring : MonoBehaviour
                     TransformUsageFlags.Dynamic
                 );
             }
-            
+
             AddComponent(entity, new MoveTarget
             {
                 Value = targetEntity
             });
+            
+            AddComponent<MovingState>(entity);
+            AddComponent<ReachedState>(entity);
+            AddComponent<BlockedState>(entity);
+            AddComponent<DeadState>(entity);
+            
+            SetComponentEnabled<MovingState>(entity, true);
+            SetComponentEnabled<ReachedState>(entity, false);
+            SetComponentEnabled<BlockedState>(entity, false);
+            SetComponentEnabled<DeadState>(entity, false);
+            
+            AddComponent<PlayerContactDamaged>(entity);
+            SetComponentEnabled<PlayerContactDamaged>(entity, false);
         }
     }
 }

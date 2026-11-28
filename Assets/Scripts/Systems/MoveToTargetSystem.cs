@@ -2,43 +2,45 @@ using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
-using Unity.Physics;
 using Unity.Transforms;
 
-[UpdateAfter(typeof(PlayerMovementSystem))]
+[UpdateAfter(typeof(EntityStateSystem))]
 public partial struct MoveToTargetSystem : ISystem
 {
-    [BurstCompile]
+    public void OnCreate(ref SystemState state)
+    {
+        state.RequireForUpdate<FlowCell>();
+        state.RequireForUpdate<PlayerMovementComponent>();
+    }
+
     public void OnUpdate(ref SystemState state)
     {
-        if (!SystemAPI.HasSingleton<PhysicsWorldSingleton>())
-            return;
+        Entity playerEntity = Entity.Null;
+        float3 playerPosition = float3.zero;
 
-        Entity targetEntity = Entity.Null;
-
-        foreach (var target in SystemAPI.Query<RefRO<MoveTarget>>())
+        foreach (var (movement, transform, entity) in
+                 SystemAPI.Query<
+                     RefRO<PlayerMovementComponent>,
+                     RefRO<LocalTransform>>()
+                 .WithEntityAccess())
         {
-            if (target.ValueRO.Value != Entity.Null)
-            {
-                targetEntity = target.ValueRO.Value;
-                break;
-            }
+            playerEntity = entity;
+            playerPosition = transform.ValueRO.Position;
+            break;
         }
 
-        if (targetEntity == Entity.Null ||
-            !SystemAPI.HasComponent<LocalTransform>(targetEntity))
+        if (playerEntity == Entity.Null)
             return;
 
-        float3 targetPosition =
-            SystemAPI.GetComponent<LocalTransform>(targetEntity).Position;
+        DynamicBuffer<FlowCell> field =
+            SystemAPI.GetSingletonBuffer<FlowCell>(true);
 
         var job = new MoveToTargetJob
         {
             DeltaTime = SystemAPI.Time.DeltaTime,
-            TargetPosition = targetPosition,
-            TargetEntity = targetEntity,
-            CollisionWorld = SystemAPI.GetSingleton<PhysicsWorldSingleton>().CollisionWorld,
-            WallTags = SystemAPI.GetComponentLookup<WallTag>(true)
+            PlayerEntity = playerEntity,
+            PlayerPosition = playerPosition,
+            Field = field.AsNativeArray()
         };
 
         state.Dependency = job.ScheduleParallel(state.Dependency);
@@ -48,56 +50,71 @@ public partial struct MoveToTargetSystem : ISystem
     public partial struct MoveToTargetJob : IJobEntity
     {
         public float DeltaTime;
-        public float3 TargetPosition;
-        public Entity TargetEntity;
+        public Entity PlayerEntity;
+        public float3 PlayerPosition;
 
         [ReadOnly]
-        public CollisionWorld CollisionWorld;
-
-        [ReadOnly]
-        public ComponentLookup<WallTag> WallTags;
+        public NativeArray<FlowCell> Field;
 
         private void Execute(
-            Entity entity,
             ref LocalTransform transform,
             in MoveSpeed speed,
             in MoveTarget target,
-            EnabledRefRO<CanMove> canMove)
+            EnabledRefRO<CanMove> canMove,
+            EnabledRefRO<MovingState> moving)
         {
             if (!canMove.ValueRO ||
-                target.Value != TargetEntity ||
-                target.Value == Entity.Null)
-                return;
-
-            float3 direction = TargetPosition - transform.Position;
-            float distance = math.length(direction);
-
-            if (distance < 0.1f)
-                return;
-
-            direction /= distance;
-
-            var raycastInput = new RaycastInput
+                !moving.ValueRO ||
+                target.Value != PlayerEntity)
             {
-                Start = transform.Position + direction * 0.6f,
-                End = TargetPosition,
-                Filter = CollisionFilter.Default
-            };
-
-            if (CollisionWorld.CastRay(raycastInput, out RaycastHit hit))
-            {
-                Entity hitEntity =
-                    CollisionWorld.Bodies[hit.RigidBodyIndex].Entity;
-                
-                if (hitEntity != entity &&
-                    hitEntity != TargetEntity &&
-                    WallTags.HasComponent(hitEntity))
-                {
-                    return;
-                }
+                return;
             }
 
-            transform.Position += direction * speed.Value * DeltaTime;
+            int2 cell = FlowFieldSystem.ToCell(
+                transform.Position);
+
+            if (!FlowFieldSystem.IsInside(cell))
+                return;
+
+            int index = FlowFieldSystem.ToIndex(
+                cell.x, cell.y);
+
+            int next = Field[index].Next;
+            
+            if (next < 0)
+                return;
+
+            float3 destination;
+
+            if (next == index)
+            {
+                destination = PlayerPosition;
+            }
+            else
+            {
+                destination = FlowFieldSystem.CellPosition(
+                    next,
+                    transform.Position.y
+                );
+            }
+
+            float3 direction =
+                destination - transform.Position;
+
+            direction.y = 0f;
+
+            float distance = math.length(direction);
+
+            if (distance < 0.01f)
+                return;
+
+            float step = math.min(
+                speed.Value * DeltaTime,
+                distance
+            );
+
+            transform.Position +=
+                direction / distance * step;
         }
     }
 }

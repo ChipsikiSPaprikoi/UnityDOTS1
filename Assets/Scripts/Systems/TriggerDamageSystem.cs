@@ -1,6 +1,7 @@
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Mathematics;
 using Unity.Physics;
 using Unity.Physics.Systems;
 
@@ -16,9 +17,17 @@ public partial struct TriggerDamageSystem : ISystem
 
         var job = new TriggerDamageJob
         {
-            HealthLookup = SystemAPI.GetComponentLookup<Health>(false),
-            PlayerLookup = SystemAPI.GetComponentLookup<PlayerMovementComponent>(true),
-            WallLookup = SystemAPI.GetComponentLookup<WallTag>(true)
+            HealthLookup =
+                SystemAPI.GetComponentLookup<Health>(false),
+
+            PlayerLookup =
+                SystemAPI.GetComponentLookup<PlayerMovementComponent>(true),
+
+            WallLookup =
+                SystemAPI.GetComponentLookup<WallTag>(true),
+
+            ContactLookup =
+                SystemAPI.GetComponentLookup<PlayerContactDamaged>(false)
         };
 
         state.Dependency = job.Schedule(
@@ -37,36 +46,48 @@ public partial struct TriggerDamageSystem : ISystem
         [ReadOnly]
         public ComponentLookup<WallTag> WallLookup;
 
+        public ComponentLookup<PlayerContactDamaged> ContactLookup;
+
         public void Execute(TriggerEvent triggerEvent)
         {
             Entity entityA = triggerEvent.EntityA;
             Entity entityB = triggerEvent.EntityB;
 
-            bool aIsPlayerOrWall =
-                PlayerLookup.HasComponent(entityA) ||
-                WallLookup.HasComponent(entityA);
+            ProcessContact(entityA, entityB);
+            ProcessContact(entityB, entityA);
+        }
 
-            bool bIsPlayerOrWall =
-                PlayerLookup.HasComponent(entityB) ||
-                WallLookup.HasComponent(entityB);
+        private void ProcessContact(Entity entity, Entity other)
+        {
+            if (!HealthLookup.HasComponent(entity))
+                return;
+
+            Health health = HealthLookup[entity];
             
-            if (!aIsPlayerOrWall && !bIsPlayerOrWall)
+            if (health.Value <= 0f)
                 return;
             
-            if (HealthLookup.HasComponent(entityA) &&
-                (bIsPlayerOrWall || aIsPlayerOrWall))
+            if (WallLookup.HasComponent(other))
             {
-                Health health = HealthLookup[entityA];
                 health.Value = 0f;
-                HealthLookup[entityA] = health;
+                HealthLookup[entity] = health;
+                return;
             }
-
-            if (HealthLookup.HasComponent(entityB) &&
-                (aIsPlayerOrWall || bIsPlayerOrWall))
+            
+            if (PlayerLookup.HasComponent(other) &&
+                ContactLookup.HasComponent(entity))
             {
-                Health health = HealthLookup[entityB];
-                health.Value = 0f;
-                HealthLookup[entityB] = health;
+                if (ContactLookup.IsComponentEnabled(entity))
+                    return;
+
+                health.Value = math.max(
+                    0f,
+                    health.Value - 50f
+                );
+
+                HealthLookup[entity] = health;
+                
+                ContactLookup.SetComponentEnabled(entity, true);
             }
         }
     }

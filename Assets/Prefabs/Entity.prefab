@@ -127,8 +127,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EntityAuthoring
   moveSpeed: 2
-  maxHealth: 100
-  maxStamina: 100
+  maxHealth: 150
+  maxStamina: 250
   staminaDrain: 10
   staminaRecovery: 15
   player: {fileID: 0}
