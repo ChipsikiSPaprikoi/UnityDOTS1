@@ -4,7 +4,7 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
 
-[UpdateAfter(typeof(EntityStateSystem))]
+[UpdateAfter(typeof(DeadStateSystem))]
 public partial struct MoveToTargetSystem : ISystem
 {
     public void OnCreate(ref SystemState state)
@@ -80,7 +80,7 @@ public partial struct MoveToTargetSystem : ISystem
                 cell.x, cell.y);
 
             int next = Field[index].Next;
-            
+
             if (next < 0)
                 return;
 
